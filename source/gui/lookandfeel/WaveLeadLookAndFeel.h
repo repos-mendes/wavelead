@@ -23,5 +23,11 @@ namespace wavelead
 
         void drawRotarySlider (juce::Graphics&, int x, int y, int width, int height,
                                float sliderPos, float startAngle, float endAngle, juce::Slider&) override;
+
+        // Combo compacto: seta estreita para sobrar espaço ao texto em painéis apertados.
+        void drawComboBox (juce::Graphics&, int width, int height, bool isButtonDown,
+                           int buttonX, int buttonY, int buttonW, int buttonH, juce::ComboBox&) override;
+        void positionComboBoxText (juce::ComboBox&, juce::Label&) override;
+        juce::Font getComboBoxFont (juce::ComboBox&) override;
     };
 }

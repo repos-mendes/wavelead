@@ -2,7 +2,14 @@
 
 Sintetizador com piano roll integrado e timbres cyberpunk. Plano completo em [PLANO.md](PLANO.md).
 
-**Status:** Fase 0, a base do projeto. É um synth simples (saw/square/triangle/sine + ADSR) com teclado na tela, gerado como VST3, CLAP, LV2 (Linux), AU (macOS) e Standalone.
+**Status:** Fase 1 concluída: motor de síntese.
+
+- 2 osciladores (saw, square/PWM, triangle, sine) com antialiasing PolyBLEP
+- Unison de até 16 vozes por oscilador, com detune e abertura estéreo (supersaw)
+- Filtros: Ladder 24 dB (estilo Moog, auto-oscila), LP 12/24, HP 12, BP 12, Notch, com drive
+- Envelopes ADSR de filtro (bipolar, ±8 oitavas) e de amplitude (com velocity), key tracking
+- Modos Poly (1–16 vozes, roubo de voz), Mono e Legato, glide, pitch bend e pedal de sustain
+- Osciloscópio e interface neon redimensionável
 
 ## Compilar no Linux (Ubuntu 24.04)
 
@@ -27,14 +34,23 @@ Onde ficam os arquivos gerados (`build/WaveLead_artefacts/Release/`):
 | CLAP | `CLAP/WaveLead.clap` | `~/.clap/` |
 | LV2 | `LV2/WaveLead.lv2` | `~/.lv2/` |
 
+## Testes
+
+```bash
+cmake --build build --target WaveLeadTests
+./build/WaveLeadTests              # testes unitários
+./build/WaveLeadTests "[.bench]"   # benchmark de CPU
+```
+
 ## Estrutura
 
 ```
 source/
 ├── core/        processor, parâmetros, estado
-├── voice/       vozes do synth
+├── voice/       Voice + SynthEngine (C++ puro, testável sem JUCE)
 ├── gui/         editor + tema neon (lookandfeel/)
 ├── sequencer/   piano roll / sequenciador (Fase 2)
-├── dsp/         osciladores, filtros, envelopes, modulação, FX (Fases 1, 3 e 4)
+├── dsp/         osciladores, filtros, envelopes (modulação e FX nas Fases 3 e 4)
 └── presets/     presets de fábrica (Fase 7)
+tests/           testes Catch2 do motor de áudio
 ```

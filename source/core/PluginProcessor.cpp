@@ -1,7 +1,6 @@
 #include "core/PluginProcessor.h"
 #include "core/Parameters.h"
 #include "gui/PluginEditor.h"
-#include "voice/SynthVoice.h"
 
 namespace wavelead
 {
@@ -9,18 +8,99 @@ namespace wavelead
         : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
           apvts (*this, nullptr, "WaveLeadState", params::createLayout())
     {
-        for (int i = 0; i < maxVoices; ++i)
-            synth.addVoice (new SynthVoice());
-
-        synth.addSound (new SynthSound());
+        cacheParameterPointers();
     }
 
-    void WaveLeadProcessor::prepareToPlay (double sampleRate, int)
+    void WaveLeadProcessor::cacheParameterPointers()
     {
-        synth.setCurrentPlaybackSampleRate (sampleRate);
+        auto get = [this] (const juce::String& id)
+        {
+            auto* p = apvts.getRawParameterValue (id);
+            jassert (p != nullptr);
+            return p;
+        };
+
+        for (int i = 0; i < 2; ++i)
+        {
+            auto& o = raw.osc[static_cast<size_t> (i)];
+            o.wave   = get (params::osc (i, "wave"));
+            o.oct    = get (params::osc (i, "oct"));
+            o.semi   = get (params::osc (i, "semi"));
+            o.fine   = get (params::osc (i, "fine"));
+            o.pw     = get (params::osc (i, "pw"));
+            o.level  = get (params::osc (i, "level"));
+            o.voices = get (params::osc (i, "voices"));
+            o.detune = get (params::osc (i, "detune"));
+            o.spread = get (params::osc (i, "spread"));
+        }
+
+        raw.filterType  = get (params::filterType);
+        raw.cutoff      = get (params::filterCutoff);
+        raw.res         = get (params::filterRes);
+        raw.drive       = get (params::filterDrive);
+        raw.filterEnv   = get (params::filterEnvAmt);
+        raw.keytrack    = get (params::filterKeytrack);
+        raw.fA          = get (params::fenvAttack);
+        raw.fD          = get (params::fenvDecay);
+        raw.fS          = get (params::fenvSustain);
+        raw.fR          = get (params::fenvRelease);
+        raw.aA          = get (params::ampAttack);
+        raw.aD          = get (params::ampDecay);
+        raw.aS          = get (params::ampSustain);
+        raw.aR          = get (params::ampRelease);
+        raw.ampVelocity = get (params::ampVelocity);
+        raw.mode        = get (params::voiceMode);
+        raw.polyphony   = get (params::polyphony);
+        raw.glide       = get (params::glideTime);
+        raw.bendRange   = get (params::bendRange);
+        raw.master      = get (params::masterGain);
+    }
+
+    EngineParams WaveLeadProcessor::readEngineParams() const noexcept
+    {
+        auto f = [] (std::atomic<float>* p) { return p->load (std::memory_order_relaxed); };
+        auto i = [&f] (std::atomic<float>* p) { return juce::roundToInt (f (p)); };
+
+        EngineParams e;
+
+        for (size_t k = 0; k < 2; ++k)
+        {
+            const auto& o = raw.osc[k];
+            auto& s = e.osc[k];
+            s.wave        = static_cast<dsp::Waveform> (i (o.wave));
+            s.pitchOffset = static_cast<float> (i (o.oct) * 12 + i (o.semi)) + f (o.fine) / 100.0f;
+            s.pulseWidth  = f (o.pw);
+            s.level       = f (o.level);
+            s.voices      = i (o.voices);
+            s.detune      = f (o.detune);
+            s.spread      = f (o.spread);
+        }
+
+        e.filterType      = static_cast<dsp::FilterType> (i (raw.filterType));
+        e.cutoffHz        = f (raw.cutoff);
+        e.resonance       = f (raw.res);
+        e.drive           = f (raw.drive);
+        e.filterEnvAmount = f (raw.filterEnv);
+        e.keytrack        = f (raw.keytrack);
+        e.filterEnv       = { f (raw.fA), f (raw.fD), f (raw.fS), f (raw.fR) };
+        e.ampEnv          = { f (raw.aA), f (raw.aD), f (raw.aS), f (raw.aR) };
+        e.ampVelocity     = f (raw.ampVelocity);
+        e.mode            = static_cast<VoiceMode> (i (raw.mode));
+        e.polyphony       = i (raw.polyphony);
+        e.glideTime       = f (raw.glide);
+        e.bendRange       = static_cast<float> (i (raw.bendRange));
+        return e;
+    }
+
+    void WaveLeadProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+    {
+        engine.setParams (readEngineParams());
+        engine.prepare (sampleRate);
         keyboardState.reset();
+        scratch.assign (static_cast<size_t> (juce::jmax (samplesPerBlock, 512)), 0.0f);
+
         masterGain.reset (sampleRate, 0.02);
-        masterGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue (params::masterGain)->load()));
+        masterGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (raw.master->load()));
     }
 
     bool WaveLeadProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -29,40 +109,72 @@ namespace wavelead
         return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
     }
 
-    void WaveLeadProcessor::updateVoiceParameters()
+    void WaveLeadProcessor::handleMidi (const juce::MidiMessage& m) noexcept
     {
-        const juce::ADSR::Parameters adsr {
-            apvts.getRawParameterValue (params::ampAttack)->load(),
-            apvts.getRawParameterValue (params::ampDecay)->load(),
-            apvts.getRawParameterValue (params::ampSustain)->load(),
-            apvts.getRawParameterValue (params::ampRelease)->load()
-        };
+        if (m.isNoteOn())
+            engine.noteOn (m.getNoteNumber(), m.getFloatVelocity());
+        else if (m.isNoteOff())
+            engine.noteOff (m.getNoteNumber());
+        else if (m.isPitchWheel())
+            engine.setPitchWheel (static_cast<float> (m.getPitchWheelValue() - 8192) / 8192.0f);
+        else if (m.isSustainPedalOn())
+            engine.setSustainPedal (true);
+        else if (m.isSustainPedalOff())
+            engine.setSustainPedal (false);
+        else if (m.isAllNotesOff() || m.isAllSoundOff())
+            engine.allNotesOff();
+    }
 
-        const auto wave = static_cast<SynthVoice::Wave> (static_cast<int> (apvts.getRawParameterValue (params::oscWave)->load()));
-
-        for (int i = 0; i < synth.getNumVoices(); ++i)
+    void WaveLeadProcessor::renderRange (juce::AudioBuffer<float>& buffer, int start, int numSamples) noexcept
+    {
+        if (buffer.getNumChannels() >= 2)
         {
-            if (auto* v = dynamic_cast<SynthVoice*> (synth.getVoice (i)))
-            {
-                v->setAdsr (adsr);
-                v->setWave (wave);
-            }
+            engine.render (buffer.getWritePointer (0, start), buffer.getWritePointer (1, start), numSamples);
+            return;
+        }
+
+        // Saída mono: renderiza em pedaços do tamanho do buffer temporário e soma L+R.
+        auto* out = buffer.getWritePointer (0, start);
+        const int chunk = static_cast<int> (scratch.size());
+
+        for (int done = 0; done < numSamples; done += chunk)
+        {
+            const int len = juce::jmin (chunk, numSamples - done);
+            engine.render (out + done, scratch.data(), len);
+            for (int i = 0; i < len; ++i)
+                out[done + i] = 0.5f * (out[done + i] + scratch[static_cast<size_t> (i)]);
         }
     }
 
     void WaveLeadProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
     {
         juce::ScopedNoDenormals noDenormals;
-        buffer.clear();
+        const int numSamples = buffer.getNumSamples();
 
         // Notas do teclado na tela entram no mesmo fluxo MIDI do host.
-        keyboardState.processNextMidiBuffer (midi, 0, buffer.getNumSamples(), true);
+        keyboardState.processNextMidiBuffer (midi, 0, numSamples, true);
+        engine.setParams (readEngineParams());
 
-        updateVoiceParameters();
-        synth.renderNextBlock (buffer, midi, 0, buffer.getNumSamples());
+        // Renderiza entre eventos MIDI para timing sample-accurate.
+        int pos = 0;
+        for (const auto meta : midi)
+        {
+            const int eventPos = juce::jlimit (0, numSamples, meta.samplePosition);
+            if (eventPos > pos)
+            {
+                renderRange (buffer, pos, eventPos - pos);
+                pos = eventPos;
+            }
+            handleMidi (meta.getMessage());
+        }
 
-        masterGain.setTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue (params::masterGain)->load()));
-        masterGain.applyGain (buffer, buffer.getNumSamples());
+        if (pos < numSamples)
+            renderRange (buffer, pos, numSamples - pos);
+
+        masterGain.setTargetValue (juce::Decibels::decibelsToGain (raw.master->load()));
+        masterGain.applyGain (buffer, numSamples);
+
+        scope.push (buffer.getReadPointer (0), numSamples);
     }
 
     juce::AudioProcessorEditor* WaveLeadProcessor::createEditor()

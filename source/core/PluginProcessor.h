@@ -2,14 +2,14 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_basics/juce_audio_basics.h>
+#include "core/ScopeBuffer.h"
+#include "voice/SynthEngine.h"
 
 namespace wavelead
 {
     class WaveLeadProcessor final : public juce::AudioProcessor
     {
     public:
-        static constexpr int maxVoices = 16;
-
         WaveLeadProcessor();
         ~WaveLeadProcessor() override = default;
 
@@ -36,16 +36,34 @@ namespace wavelead
         void getStateInformation (juce::MemoryBlock&) override;
         void setStateInformation (const void*, int) override;
 
-        juce::AudioProcessorValueTreeState& getState() noexcept       { return apvts; }
-        juce::MidiKeyboardState& getKeyboardState() noexcept          { return keyboardState; }
+        juce::AudioProcessorValueTreeState& getState() noexcept { return apvts; }
+        juce::MidiKeyboardState& getKeyboardState() noexcept    { return keyboardState; }
+        ScopeBuffer& getScopeBuffer() noexcept                  { return scope; }
 
     private:
-        void updateVoiceParameters();
+        struct RawParams
+        {
+            using P = std::atomic<float>*;
+            struct Osc { P wave, oct, semi, fine, pw, level, voices, detune, spread; };
+
+            std::array<Osc, 2> osc {};
+            P filterType, cutoff, res, drive, filterEnv, keytrack;
+            P fA, fD, fS, fR, aA, aD, aS, aR, ampVelocity;
+            P mode, polyphony, glide, bendRange, master;
+        };
+
+        void cacheParameterPointers();
+        EngineParams readEngineParams() const noexcept;
+        void handleMidi (const juce::MidiMessage&) noexcept;
+        void renderRange (juce::AudioBuffer<float>&, int start, int numSamples) noexcept;
 
         juce::AudioProcessorValueTreeState apvts;
+        RawParams raw {};
         juce::MidiKeyboardState keyboardState;
-        juce::Synthesiser synth;
+        SynthEngine engine;
         juce::SmoothedValue<float> masterGain;
+        std::vector<float> scratch; // canal direito temporário quando a saída é mono
+        ScopeBuffer scope;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WaveLeadProcessor)
     };

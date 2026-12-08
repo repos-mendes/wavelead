@@ -54,12 +54,24 @@ clap_juce_extensions_plugin(TARGET WaveLead
     CLAP_ID       "com.wavelead.wavelead"
     CLAP_FEATURES instrument synthesizer stereo)
 
+# Motor de áudio em C++ puro (sem JUCE): compartilhado pelo plugin e pelos testes.
+add_library(wavelead_engine STATIC
+    source/voice/Voice.cpp
+    source/voice/SynthEngine.cpp)
+target_include_directories(wavelead_engine PUBLIC source)
+target_compile_features(wavelead_engine PUBLIC cxx_std_20)
+set_target_properties(wavelead_engine PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(NOT MSVC)
+    target_compile_options(wavelead_engine PRIVATE -Wall -Wextra -Wshadow -Wconversion -Wno-sign-conversion)
+endif()
+
 target_sources(WaveLead PRIVATE
     source/core/PluginProcessor.cpp
     source/core/Parameters.cpp
-    source/voice/SynthVoice.cpp
     source/gui/PluginEditor.cpp
-    source/gui/lookandfeel/WaveLeadLookAndFeel.cpp)
+    source/gui/lookandfeel/WaveLeadLookAndFeel.cpp
+    source/gui/synth/ParamPanel.cpp
+    source/gui/synth/Oscilloscope.cpp)
 
 target_include_directories(WaveLead PRIVATE source)
 
@@ -71,9 +83,31 @@ target_compile_definitions(WaveLead PUBLIC
 
 target_link_libraries(WaveLead
     PRIVATE
+        wavelead_engine
         juce::juce_audio_utils
         juce::juce_dsp
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags)
+
+# ---------------------------------------------------------------------------
+# Testes (Catch2)
+# ---------------------------------------------------------------------------
+option(WAVELEAD_BUILD_TESTS "Compilar os testes unitários" ON)
+
+if(WAVELEAD_BUILD_TESTS)
+    FetchContent_Declare(Catch2
+        GIT_REPOSITORY https://github.com/catchorg/Catch2.git
+        GIT_TAG        v3.7.1
+        GIT_SHALLOW    ON)
+    FetchContent_MakeAvailable(Catch2)
+
+    add_executable(WaveLeadTests
+        tests/DspTests.cpp
+        tests/EngineTests.cpp)
+    target_link_libraries(WaveLeadTests PRIVATE wavelead_engine Catch2::Catch2WithMain)
+
+    enable_testing()
+    add_test(NAME WaveLeadTests COMMAND WaveLeadTests)
+endif()

@@ -35,6 +35,9 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --parallel
 
+      - name: Unit tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
       - name: Validate with pluginval
         if: runner.os == 'Linux'
         run: |
