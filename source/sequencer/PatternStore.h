@@ -19,7 +19,7 @@ namespace wavelead
     class PatternStore
     {
     public:
-        PatternStore() { publish (Pattern {}); }
+        explicit PatternStore (Pattern initial = {}) { publish (std::move (initial)); }
 
         void publish (Pattern pattern)
         {

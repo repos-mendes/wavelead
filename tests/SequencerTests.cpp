@@ -3,6 +3,7 @@
 #include <thread>
 #include <vector>
 
+#include "sequencer/PatternPresets.h"
 #include "sequencer/PatternStore.h"
 #include "sequencer/Sequencer.h"
 
@@ -180,4 +181,29 @@ TEST_CASE ("PatternStore hands consistent snapshots to a concurrent reader")
     CHECK_FALSE (corrupted.load());
     CHECK (reads.load() > 0);
     CHECK (store.getVersion() == 20001);
+}
+
+TEST_CASE ("R&B preset is a valid 4-bar loop with 4-note chords and bass")
+{
+    const auto p = presets::rnbProgression();
+    CHECK (p.lengthBeats == 16.0);
+    CHECK (p.notes.size() == 4 * (8 + 4));
+
+    std::vector<std::uint32_t> ids;
+    for (const auto& n : p.notes)
+    {
+        CHECK (n.start >= 0.0);
+        CHECK (n.end() <= p.lengthBeats);
+        CHECK (n.pitch >= 24);
+        CHECK (n.pitch <= 84);
+        ids.push_back (n.id);
+    }
+    std::sort (ids.begin(), ids.end());
+    CHECK (std::adjacent_find (ids.begin(), ids.end()) == ids.end()); // IDs únicos
+
+    // Toca sem estourar a pilha de notas ativas.
+    Sequencer seq;
+    seq.prepare (sampleRate);
+    const auto ev = run (seq, p, 12.0);
+    CHECK (ev.size() > 50);
 }

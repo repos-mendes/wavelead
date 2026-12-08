@@ -4,6 +4,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "core/ScopeBuffer.h"
 #include "sequencer/PatternController.h"
+#include "sequencer/PatternPresets.h"
 #include "sequencer/Sequencer.h"
 #include "voice/SynthEngine.h"
 
@@ -77,7 +78,7 @@ namespace wavelead
         std::vector<float> scratch; // canal direito temporário quando a saída é mono
         ScopeBuffer scope;
 
-        PatternStore patternStore;
+        PatternStore patternStore { presets::rnbProgression() }; // pattern inicial de instâncias novas
         PatternController patternController { patternStore };
         Sequencer sequencer;
         std::array<SeqEvent, 1024> seqEvents {};

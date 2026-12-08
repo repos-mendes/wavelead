@@ -94,7 +94,7 @@ namespace wavelead::params
         b.real    (glideTime,  "Glide",      skewed (0.0f, 2.0f, 0.2f), 0.0f, timeText);
         b.integer (bendRange,  "Bend Range", 0, 24, 2);
         b.real    (masterGain, "Master",     { -48.0f, 6.0f }, -10.0f, dbText);
-        b.real    (tempo,      "Tempo",      { 40.0f, 240.0f, 0.1f }, 120.0f, bpmText);
+        b.real    (tempo,      "Tempo",      { 40.0f, 240.0f, 0.1f }, 90.0f, bpmText); // groove R&B
 
         return std::move (b.layout);
     }

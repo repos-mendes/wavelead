@@ -1,6 +1,7 @@
 #include "gui/pianoroll/PianoRollView.h"
 #include "gui/lookandfeel/WaveLeadLookAndFeel.h"
 #include "sequencer/PatternIO.h"
+#include "sequencer/PatternPresets.h"
 
 namespace wavelead
 {
@@ -117,10 +118,11 @@ namespace wavelead
         undoButton.onClick     = [this] { ctx.controller.undo(); };
         redoButton.onClick     = [this] { ctx.controller.redo(); };
         quantizeButton.onClick = [this] { quantize(); };
+        presetsButton.onClick  = [this] { showPresetMenu(); };
         importButton.onClick   = [this] { importMidi(); };
         exportButton.onClick   = [this] { exportMidi(); };
 
-        for (auto* b : { &undoButton, &redoButton, &quantizeButton, &importButton, &exportButton })
+        for (auto* b : { &undoButton, &redoButton, &quantizeButton, &presetsButton, &importButton, &exportButton })
             addAndMakeVisible (*b);
 
         dragButton = std::make_unique<DragMidiButton> (ctx.controller, callbacks.bpm);
@@ -195,6 +197,8 @@ namespace wavelead
         exportButton.setBounds (bar.removeFromRight (66));
         bar.removeFromRight (2);
         importButton.setBounds (bar.removeFromRight (66));
+        bar.removeFromRight (2);
+        presetsButton.setBounds (bar.removeFromRight (74));
 
         auto velocityRow = area.removeFromBottom (velocityHeight);
         velocity.setBounds (velocityRow.withTrimmedLeft (keysWidth).withTrimmedRight (scrollSize));
@@ -455,6 +459,22 @@ namespace wavelead
 
         p.growToFit();
         c.apply (p, "Quantize");
+    }
+
+    void PianoRollView::showPresetMenu()
+    {
+        juce::PopupMenu menu;
+        menu.addSectionHeader ("Carregar pattern");
+        for (int i = 0; i < static_cast<int> (std::size (presets::all)); ++i)
+            menu.addItem (i + 1, presets::all[i].name);
+
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetsButton), [this] (int result)
+        {
+            if (result <= 0)
+                return;
+            ctx.controller.apply (presets::all[result - 1].make(), "Load pattern preset");
+            ctx.controller.setSelection ({});
+        });
     }
 
     void PianoRollView::importMidi()

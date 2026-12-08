@@ -59,6 +59,7 @@ namespace wavelead
         void paste();
         void duplicateSelection();
         void quantize();
+        void showPresetMenu();
         void importMidi();
         void exportMidi();
 
@@ -69,7 +70,7 @@ namespace wavelead
         juce::Label snapLabel { {}, "SNAP" }, lengthLabel { {}, "LENGTH" };
         juce::ComboBox snapBox, lengthBox;
         juce::TextButton undoButton { "UNDO" }, redoButton { "REDO" }, quantizeButton { "QUANTIZE" };
-        juce::TextButton importButton { "IMPORT" }, exportButton { "EXPORT" };
+        juce::TextButton presetsButton { "PRESETS" }, importButton { "IMPORT" }, exportButton { "EXPORT" };
         std::unique_ptr<DragMidiButton> dragButton;
 
         RollRuler ruler { ctx };
