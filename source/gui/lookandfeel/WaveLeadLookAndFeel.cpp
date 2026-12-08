@@ -15,6 +15,11 @@ namespace wavelead
         setColour (juce::PopupMenu::backgroundColourId, colours::panel);
         setColour (juce::PopupMenu::highlightedBackgroundColourId, colours::purple);
         setColour (juce::Slider::rotarySliderFillColourId, colours::magenta);
+        setColour (juce::TextButton::buttonColourId, colours::panel.brighter (0.08f));
+        setColour (juce::TextButton::buttonOnColourId, colours::purple);
+        setColour (juce::TextButton::textColourOffId, colours::text);
+        setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+        setColour (juce::ScrollBar::backgroundColourId, colours::panel);
         setColour (juce::MidiKeyboardComponent::keyDownOverlayColourId, colours::magenta);
         setColour (juce::MidiKeyboardComponent::mouseOverKeyOverlayColourId, colours::cyan.withAlpha (0.4f));
 

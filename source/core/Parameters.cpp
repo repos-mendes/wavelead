@@ -12,6 +12,7 @@ namespace wavelead::params
         String percentText (float v, int) { return String (roundToInt (v * 100.0f)) + "%"; }
         String centsText (float v, int)   { return String (roundToInt (v)) + " ct"; }
         String dbText (float v, int)      { return String (v, 1) + " dB"; }
+        String bpmText (float v, int)     { return String (v, 1) + " BPM"; }
         String bipolarText (float v, int)
         {
             const auto p = roundToInt (v * 100.0f);
@@ -93,6 +94,7 @@ namespace wavelead::params
         b.real    (glideTime,  "Glide",      skewed (0.0f, 2.0f, 0.2f), 0.0f, timeText);
         b.integer (bendRange,  "Bend Range", 0, 24, 2);
         b.real    (masterGain, "Master",     { -48.0f, 6.0f }, -10.0f, dbText);
+        b.real    (tempo,      "Tempo",      { 40.0f, 240.0f, 0.1f }, 120.0f, bpmText);
 
         return std::move (b.layout);
     }

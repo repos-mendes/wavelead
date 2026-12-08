@@ -1,6 +1,7 @@
 #include "core/PluginProcessor.h"
 #include "core/Parameters.h"
 #include "gui/PluginEditor.h"
+#include "sequencer/PatternIO.h"
 
 namespace wavelead
 {
@@ -54,6 +55,7 @@ namespace wavelead
         raw.glide       = get (params::glideTime);
         raw.bendRange   = get (params::bendRange);
         raw.master      = get (params::masterGain);
+        raw.tempo       = get (params::tempo);
     }
 
     EngineParams WaveLeadProcessor::readEngineParams() const noexcept
@@ -96,6 +98,7 @@ namespace wavelead
     {
         engine.setParams (readEngineParams());
         engine.prepare (sampleRate);
+        sequencer.prepare (sampleRate);
         keyboardState.reset();
         scratch.assign (static_cast<size_t> (juce::jmax (samplesPerBlock, 512)), 0.0f);
 
@@ -151,6 +154,29 @@ namespace wavelead
         juce::ScopedNoDenormals noDenormals;
         const int numSamples = buffer.getNumSamples();
 
+        // Piano roll interno: eventos com precisão de amostra, mesclados ao MIDI do host.
+        const auto transport = updateTransport (numSamples);
+        const Pattern* pattern = patternStore.acquire();
+        const int numEvents = sequencer.process (pattern, transport, numSamples, seqEvents.data(), static_cast<int> (seqEvents.size()));
+
+        for (int i = 0; i < numEvents; ++i)
+        {
+            const auto& ev = seqEvents[static_cast<size_t> (i)];
+            midi.addEvent (ev.noteOn ? juce::MidiMessage::noteOn (1, ev.pitch, ev.velocity)
+                                     : juce::MidiMessage::noteOff (1, ev.pitch),
+                           ev.sampleOffset);
+        }
+
+        if (transport.playing && pattern->lengthBeats > 0.0)
+        {
+            const double endPpq = transport.ppq + numSamples * transport.bpm / 60.0 / getSampleRate();
+            playheadBeat.store (std::fmod (std::max (endPpq, 0.0), pattern->lengthBeats));
+        }
+        else
+        {
+            playheadBeat.store (-1.0);
+        }
+
         // Notas do teclado na tela entram no mesmo fluxo MIDI do host.
         keyboardState.processNextMidiBuffer (midi, 0, numSamples, true);
         engine.setParams (readEngineParams());
@@ -177,6 +203,61 @@ namespace wavelead
         scope.push (buffer.getReadPointer (0), numSamples);
     }
 
+    Transport WaveLeadProcessor::updateTransport (int numSamples) noexcept
+    {
+        Transport t;
+        t.bpm = raw.tempo->load();
+        bool host = false;
+
+        if (auto* ph = getPlayHead())
+        {
+            if (const auto pos = ph->getPosition())
+            {
+                if (const auto bpm = pos->getBpm())
+                    t.bpm = *bpm;
+
+                if (pos->getIsPlaying())
+                {
+                    if (const auto ppq = pos->getPpqPosition())
+                    {
+                        t.playing = true;
+                        t.ppq = *ppq;
+                        host = true;
+                    }
+                }
+            }
+        }
+
+        if (host)
+        {
+            internalPlaying.store (false); // o host assumiu: ao parar, não retoma o transporte interno
+        }
+        else
+        {
+            if (internalRestart.exchange (false))
+                internalPpq = 0.0;
+
+            t.playing = internalPlaying.load();
+            t.ppq = internalPpq;
+
+            if (t.playing)
+                internalPpq += numSamples * t.bpm / 60.0 / getSampleRate();
+        }
+
+        hostSynced.store (host);
+        transportPlaying.store (t.playing);
+        currentBpm.store (t.bpm);
+        return t;
+    }
+
+    void WaveLeadProcessor::setInternalPlaying (bool shouldPlay) noexcept
+    {
+        if (shouldPlay && ! internalPlaying.load())
+            internalRestart.store (true);
+
+        internalPlaying.store (shouldPlay);
+    }
+
     juce::AudioProcessorEditor* WaveLeadProcessor::createEditor()
     {
         return new WaveLeadEditor (*this);
@@ -184,15 +265,28 @@ namespace wavelead
 
     void WaveLeadProcessor::getStateInformation (juce::MemoryBlock& dest)
     {
-        if (auto xml = apvts.copyState().createXml())
+        auto state = apvts.copyState();
+        state.appendChild (patternio::toValueTree (*patternStore.get()), nullptr);
+
+        if (auto xml = state.createXml())
             copyXmlToBinary (*xml, dest);
     }
 
     void WaveLeadProcessor::setStateInformation (const void* data, int size)
     {
         if (auto xml = getXmlFromBinary (data, size))
-            if (xml->hasTagName (apvts.state.getType()))
-                apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        {
+            if (! xml->hasTagName (apvts.state.getType()))
+                return;
+
+            auto state = juce::ValueTree::fromXml (*xml);
+            const auto pattern = state.getChildWithName (patternio::patternTag);
+
+            // O PatternController detecta a nova versão e recarrega a GUI.
+            patternStore.publish (pattern.isValid() ? patternio::fromValueTree (pattern) : Pattern {});
+            state.removeChild (pattern, nullptr);
+            apvts.replaceState (state);
+        }
     }
 }
 

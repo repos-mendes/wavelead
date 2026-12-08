@@ -33,5 +33,8 @@ namespace wavelead::params
     inline constexpr auto bendRange  = "bend_range";
     inline constexpr auto masterGain = "master_gain";
 
+    // Andamento do transporte interno (usado quando o host não fornece tempo).
+    inline constexpr auto tempo = "seq_tempo";
+
     juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 }

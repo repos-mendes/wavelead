@@ -57,7 +57,8 @@ clap_juce_extensions_plugin(TARGET WaveLead
 # Motor de áudio em C++ puro (sem JUCE): compartilhado pelo plugin e pelos testes.
 add_library(wavelead_engine STATIC
     source/voice/Voice.cpp
-    source/voice/SynthEngine.cpp)
+    source/voice/SynthEngine.cpp
+    source/sequencer/Sequencer.cpp)
 target_include_directories(wavelead_engine PUBLIC source)
 target_compile_features(wavelead_engine PUBLIC cxx_std_20)
 set_target_properties(wavelead_engine PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -71,7 +72,13 @@ target_sources(WaveLead PRIVATE
     source/gui/PluginEditor.cpp
     source/gui/lookandfeel/WaveLeadLookAndFeel.cpp
     source/gui/synth/ParamPanel.cpp
-    source/gui/synth/Oscilloscope.cpp)
+    source/gui/synth/Oscilloscope.cpp
+    source/gui/synth/SynthPage.cpp
+    source/gui/pianoroll/PianoRollView.cpp
+    source/gui/pianoroll/NoteGrid.cpp
+    source/gui/pianoroll/RollParts.cpp
+    source/sequencer/PatternController.cpp
+    source/sequencer/PatternIO.cpp)
 
 target_include_directories(WaveLead PRIVATE source)
 
@@ -105,9 +112,30 @@ if(WAVELEAD_BUILD_TESTS)
 
     add_executable(WaveLeadTests
         tests/DspTests.cpp
-        tests/EngineTests.cpp)
+        tests/EngineTests.cpp
+        tests/SequencerTests.cpp)
     target_link_libraries(WaveLeadTests PRIVATE wavelead_engine Catch2::Catch2WithMain)
+
+    # Testes de interação do piano roll (componentes JUCE reais, eventos sintéticos).
+    juce_add_console_app(WaveLeadUITests PRODUCT_NAME "WaveLeadUITests")
+    target_sources(WaveLeadUITests PRIVATE
+        tests/ui/PianoRollUITests.cpp
+        source/gui/pianoroll/PianoRollView.cpp
+        source/gui/pianoroll/NoteGrid.cpp
+        source/gui/pianoroll/RollParts.cpp
+        source/gui/lookandfeel/WaveLeadLookAndFeel.cpp
+        source/sequencer/PatternController.cpp
+        source/sequencer/PatternIO.cpp)
+    target_include_directories(WaveLeadUITests PRIVATE source)
+    target_compile_definitions(WaveLeadUITests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(WaveLeadUITests PRIVATE
+        wavelead_engine
+        Catch2::Catch2
+        juce::juce_gui_basics
+        juce::juce_audio_basics
+        juce::juce_recommended_config_flags)
 
     enable_testing()
     add_test(NAME WaveLeadTests COMMAND WaveLeadTests)
+    add_test(NAME WaveLeadUITests COMMAND WaveLeadUITests)
 endif()
